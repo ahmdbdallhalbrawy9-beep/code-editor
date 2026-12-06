@@ -101,6 +101,7 @@ iframe{flex:1;border:0;background:#fff;width:100%}
 body.typing #hl,body.typing #sq{visibility:hidden}body.typing #code{color:var(--fg)}body.typing #code::selection{color:var(--fg)}
 body.kb .seg,body.kb .crumb,body.kb #ftabs{display:none}
 .tb.top{border-top:0;border-bottom:1px solid var(--line)}
+#con{flex:none;height:34%;display:flex;flex-direction:column;border-top:1px solid var(--line);background:var(--ed)}.ch{display:flex;align-items:center;gap:10px;padding:4px 12px;background:var(--panel);font-size:13px}.ch span{color:var(--mute);flex:1;font-size:12px}.ch button{border:0;background:var(--chip);color:var(--fg);border-radius:6px;padding:3px 10px;font:inherit}#cl{flex:1;overflow:auto;font:400 13px/1.5 var(--mono);direction:ltr;text-align:left}.cr{padding:3px 12px;border-bottom:1px solid var(--line);white-space:pre-wrap;word-break:break-word;display:flex;gap:8px;align-items:baseline}.cr span{flex:1}.cr.error{color:var(--bad);background:rgba(244,135,113,.08)}.cr.warn{color:var(--warn)}.cj{border:0;background:none;color:var(--accent);font:12px var(--ui);text-decoration:underline}
 .sc{display:flex;justify-content:space-between;gap:12px;padding:7px 8px;border-bottom:1px solid var(--line);font-size:14px}.sc code{font:500 13px var(--mono);color:var(--accent);flex:none}.sc span{text-align:end}
 .tb .sp{width:1px;background:var(--line);margin:8px 4px;flex:none}
 .tb .tg{font:500 13px var(--ui);padding:0 12px;color:var(--accent)}
@@ -147,7 +148,7 @@ body.kb .seg,body.kb .crumb,body.kb #ftabs{display:none}
       <div class="dock"><div id="ac" hidden></div><div id="dg" hidden><i></i><div class="dgm"><span id="dgm"></span><div class="dga" id="dga"></div></div></div></div>
     </div>
   </div>
-  <div class="view" id="vp" hidden style="display:flex"><iframe id="pv" title="معاينة الصفحة" sandbox="allow-scripts"></iframe></div>
+  <div class="view" id="vp" hidden style="display:flex;flex-direction:column"><iframe id="pv" title="معاينة الصفحة" sandbox="allow-scripts" style="flex:1;min-height:0"></iframe><div id="con"><div class="ch"><b>Console</b><span id="cn"></span><button id="cx" type="button">مسح</button></div><div id="cl"></div></div></div>
   <div class="view pb" id="vx" hidden></div>
 </div>
 <div class="tb" id="tb" aria-label="رموز"></div>
@@ -196,14 +197,67 @@ function cssDecls(raw,base,diag){
   if(p[0]!=="-"&&!CSS.supports(p,"inherit")){var sg=near(p,SPEC.CSSP||[]);diag(base+m.index,base+m.index+p.length,"خاصية CSS مش معروفة: "+p+(sg?". تقصد "+sg+"؟":""),"warn");continue}
   if(p[0]!=="-"&&!CSS.supports(p,v))diag(base+m.index+m[0].indexOf(m[2]),base+m.index+m[0].length,"قيمة غير صالحة للخاصية "+p+". راجع القيمة، وتأكد إن فيه ; بعد كل سطر","warn")}
 }
+var JSG=set("undefined NaN Infinity globalThis window document console Math JSON Object Array Number String Boolean Symbol BigInt Date RegExp Error TypeError RangeError SyntaxError Promise Map Set WeakMap WeakSet Proxy Reflect Intl parseInt parseFloat isNaN isFinite encodeURIComponent decodeURIComponent encodeURI decodeURI setTimeout setInterval clearTimeout clearInterval requestAnimationFrame cancelAnimationFrame fetch alert confirm prompt localStorage sessionStorage navigator location history screen performance event arguments this self top parent frames Image Audio FormData URL URLSearchParams Blob File FileReader XMLHttpRequest WebSocket Event CustomEvent KeyboardEvent MouseEvent AbortController IntersectionObserver MutationObserver ResizeObserver HTMLElement Element Node NodeList getComputedStyle matchMedia atob btoa structuredClone queueMicrotask crypto require module exports process Notification TextEncoder TextDecoder Worker customElements");
+function jsAnalyze(ast,base,diag,extra){
+ var all=[],undef=0;
+ function Sc(p,fn){this.v={};this.p=p;this.fn=fn;all.push(this)}
+ function add(sc,id,kind,top){sc.v[id.name]={kind:kind,id:id,used:kind==="param"||kind==="fname"||kind==="fn",top:top}}
+ function pat(p,sc,kind,top){if(!p)return;switch(p.type){case"Identifier":add(sc,p,kind,top);break;case"ObjectPattern":p.properties.forEach(function(x){pat(x.type==="RestElement"?x.argument:x.value,sc,kind,top)});break;case"ArrayPattern":p.elements.forEach(function(x){pat(x,sc,kind,top)});break;case"AssignmentPattern":pat(p.left,sc,kind,top);break;case"RestElement":pat(p.argument,sc,kind,top)}}
+ function fnScope(sc){while(sc.p&&!sc.fn)sc=sc.p;return sc}
+ function collectVars(n,fs,top){if(!n||typeof n.type!=="string")return;
+  if(n.type==="FunctionDeclaration"||n.type==="FunctionExpression"||n.type==="ArrowFunctionExpression"||n.type==="ClassDeclaration")return;
+  if(n.type==="VariableDeclaration"&&n.kind==="var")n.declarations.forEach(function(x){pat(x.id,fs,"var",top)});
+  Object.keys(n).forEach(function(k){var c=n[k];if(Array.isArray(c))c.forEach(function(x){collectVars(x,fs,top)});else if(c&&typeof c.type==="string")collectVars(c,fs,top)})}
+ function hoist(list,sc,top){list.forEach(function(s){
+  if(s.type==="VariableDeclaration"&&s.kind!=="var")s.declarations.forEach(function(x){pat(x.id,sc,s.kind,top)});
+  else if(s.type==="FunctionDeclaration"&&s.id)add(sc,s.id,"fn",top);
+  else if(s.type==="ClassDeclaration"&&s.id)add(sc,s.id,"class",top)})}
+ function find(sc,name){for(;sc;sc=sc.p)if(sc.v[name])return sc.v[name];return null}
+ function names(){var o=[];all.forEach(function(s){Object.keys(s.v).forEach(function(k){o.push(k)})});return o.concat(Object.keys(extra||{}))}
+ function ref(id,sc,write,inTypeof){var b=find(sc,id.name);
+  if(b){if(!write)b.used=true;return b}
+  if(JSG[id.name]||(extra&&extra[id.name])||inTypeof)return null;
+  var sg=near(id.name,names().concat(Object.keys(JSG)).filter(function(x){return x.length>1}));
+  diag(base+id.start,base+id.end,"المتغير "+id.name+" مش معرّف. اكتب const أو let قبله، أو راجع الاسم"+(sg?". تقصد "+sg+"؟":""),"error",sg?{l:"غيّر لـ "+sg,e:[[base+id.start,base+id.end,sg]]}:null);return null}
+ function assignTarget(t,sc,upd){if(t.type==="Identifier"){var b=ref(t,sc,!upd);if(b&&b.kind==="const")diag(base+t.start,base+t.end,"مينفعش تغيّر قيمة "+t.name+" لأنه معرّف بـ const. استخدم let لو هتغيّره","error")}
+  else walk(t,sc)}
+ function walkFn(n,sc){var fs=new Sc(sc,true);if(n.type==="FunctionExpression"&&n.id)add(fs,n.id,"fname");
+  n.params.forEach(function(p){pat(p,fs,"param");if(p.type==="AssignmentPattern")walk(p.right,fs)});
+  if(n.body.type==="BlockStatement"){hoist(n.body.body,fs);collectVars(n.body,fs);n.body.body.forEach(function(s){walk(s,fs)})}else walk(n.body,fs)}
+ function walk(n,sc){if(!n||typeof n.type!=="string")return;
+  switch(n.type){
+   case"FunctionDeclaration":case"FunctionExpression":case"ArrowFunctionExpression":walkFn(n,sc);return;
+   case"BlockStatement":{var bs=new Sc(sc,false);hoist(n.body,bs);n.body.forEach(function(s){walk(s,bs)});return}
+   case"ForStatement":case"ForInStatement":case"ForOfStatement":{var fs=new Sc(sc,false),init=n.init||n.left;
+    if(init&&init.type==="VariableDeclaration"){if(init.kind!=="var")init.declarations.forEach(function(x){pat(x.id,fs,init.kind)});else init.declarations.forEach(function(x){})}
+    if(n.type==="ForStatement"){walk(n.init,fs);walk(n.test,fs);walk(n.update,fs)}else{if(init&&init.type!=="VariableDeclaration")assignTarget(init,fs);else walk(init,fs);walk(n.right,fs)}
+    walk(n.body,fs);return}
+   case"CatchClause":{var cs=new Sc(sc,false);pat(n.param,cs,"param");walk(n.body,cs);return}
+   case"ClassDeclaration":case"ClassExpression":walk(n.superClass,sc);n.body.body.forEach(function(m){if(m.computed)walk(m.key,sc);walk(m.value,sc)});return;
+   case"VariableDeclaration":n.declarations.forEach(function(x){walk(x.init,sc);if(x.id.type!=="Identifier")walkPat(x.id,sc)});return;
+   case"Identifier":ref(n,sc,false);return;
+   case"MemberExpression":walk(n.object,sc);if(n.computed)walk(n.property,sc);return;
+   case"Property":if(n.computed)walk(n.key,sc);walk(n.value,sc);return;
+   case"LabeledStatement":walk(n.body,sc);return;
+   case"BreakStatement":case"ContinueStatement":return;
+   case"UnaryExpression":if(n.operator==="typeof"&&n.argument.type==="Identifier"){ref(n.argument,sc,false,true);return}break;
+   case"AssignmentExpression":if(n.operator==="="||true)assignTarget(n.left,sc,n.operator!=="=");walk(n.right,sc);return;
+   case"UpdateExpression":assignTarget(n.argument,sc,true);return;
+   case"IfStatement":if(n.test.type==="AssignmentExpression"&&n.test.operator==="=")diag(base+n.test.start,base+n.test.end,"ده تعيين قيمة (=) جوه if. لو تقصد المقارنة اكتب === ","warn",{l:"غيّرها لـ ===",e:[[base+n.test.left.end,base+n.test.right.start,n.test.left.end<n.test.right.start?" === ":"==="]]});break}
+  Object.keys(n).forEach(function(k){if(k==="type"||k==="start"||k==="end")return;var c=n[k];if(Array.isArray(c))c.forEach(function(x){walk(x,sc)});else if(c&&typeof c.type==="string")walk(c,sc)})}
+ function walkPat(p,sc){if(!p)return;if(p.type==="AssignmentPattern"){walk(p.right,sc);walkPat(p.left,sc)}else if(p.type==="ObjectPattern")p.properties.forEach(function(x){if(x.computed)walk(x.key,sc);walkPat(x.type==="RestElement"?x.argument:x.value,sc)});else if(p.type==="ArrayPattern")p.elements.forEach(function(x){walkPat(x,sc)})}
+ var top=new Sc(null,true);hoist(ast.body,top,true);collectVars(ast,top,true);ast.body.forEach(function(s){walk(s,top)});
+ all.forEach(function(s){Object.keys(s.v).forEach(function(k){var b=s.v[k];if(!b.used&&(b.kind==="let"||b.kind==="const"||b.kind==="var")&&k[0]!=="_")diag(base+b.id.start,base+b.id.end,"المتغير "+k+" متعرّف ومش مستخدم في أي مكان","warn")})})}
 function jsLint(code,base,mod,diag){
+ var ast=null;
  try{
-  if(window.acorn){window.acorn.parse(code,{ecmaVersion:"latest",sourceType:mod?"module":"script"})}
+  if(window.acorn){ast=window.acorn.parse(code,{ecmaVersion:"latest",sourceType:mod?"module":"script"})}
   else if(!mod)new Function(code)
  }catch(e){
   if(e&&e.name==="EvalError")return;
   var pos=typeof e.pos==="number"?e.pos:0;
-  diag(base+pos,base+pos+1,"خطأ في كود الجافا سكريبت: "+String(e.message).replace(/\s*\(\d+:\d+\)$/,""),"error")}
+  diag(base+pos,base+pos+1,"خطأ في كود الجافا سكريبت: "+String(e.message).replace(/\s*\(\d+:\d+\)$/,""),"error");return}
+ if(ast){try{jsAnalyze(ast,base,diag,window.CE_jsnames?window.CE_jsnames():null)}catch(x){}}
 }
 window.CE_cssDecls=cssDecls;window.CE_jsLint=jsLint;
 window.CE_lint=function(src,tags,diag,hasDoc){
@@ -413,6 +467,235 @@ window.Tools={emmet:emmet,findAbbr:findAbbr,format:format,css:cssAbbr,cssFind:cs
 })();
 </script>
 <script>
+/* ===== ذكاء الجافا سكريبت: اقتراحات الأعضاء والمتغيرات ===== */
+(function(){
+var T={};
+function def(t,s){T[t]=s.trim().split("\n").map(function(l){var a=l.split("|");return{k:a[0],n:a[1],a:a[2]||"",d:a[3]||""}})}
+def("document",`
+m|getElementById|id|يرجع العنصر اللي الـ id بتاعه كده
+m|querySelector|selector|يرجع أول عنصر يطابق محدد CSS
+m|querySelectorAll|selector|يرجع كل العناصر اللي بتطابق محدد CSS
+m|getElementsByClassName|class|يرجع العناصر اللي ليها class معين
+m|getElementsByTagName|tag|يرجع العناصر حسب اسم الوسم
+m|createElement|tag|يعمل عنصر جديد
+m|createTextNode|text|يعمل نص جديد
+m|addEventListener|event, fn|يسمع لحدث على الصفحة كلها
+p|body||عنصر body
+p|head||عنصر head
+p|title||عنوان الصفحة
+p|documentElement||عنصر html
+p|forms||كل النماذج
+p|cookie||الكوكيز`);
+def("element",`
+p|textContent||النص اللي جوه العنصر
+p|innerHTML||كود HTML اللي جوه العنصر
+p|innerText||النص الظاهر جوه العنصر
+p|value||قيمة حقل الإدخال
+p|id||الـ id بتاع العنصر
+p|className||أسماء الـ class كنص
+p|classList||التحكم في الـ classes
+p|style||تنسيق CSS المباشر
+p|children||العناصر الأبناء
+p|parentElement||العنصر الأب
+p|firstElementChild||أول ابن
+p|lastElementChild||آخر ابن
+p|nextElementSibling||العنصر اللي بعده
+p|previousElementSibling||العنصر اللي قبله
+p|checked||هل الـ checkbox متعلّم
+p|disabled||هل العنصر معطّل
+p|href||الرابط
+p|src||مسار الصورة أو الملف
+p|dataset||خصائص data-
+m|addEventListener|event, fn|يسمع لحدث زي click
+m|removeEventListener|event, fn|يشيل مستمع حدث
+m|appendChild|child|يضيف عنصر في الآخر
+m|append|child|يضيف عنصر أو نص في الآخر
+m|prepend|child|يضيف في الأول
+m|remove||يمسح العنصر من الصفحة
+m|removeChild|child|يمسح ابن
+m|setAttribute|name, value|يحط خاصية
+m|getAttribute|name|يرجع قيمة خاصية
+m|removeAttribute|name|يشيل خاصية
+m|querySelector|selector|يدور على عنصر جواه
+m|querySelectorAll|selector|يدور على كل العناصر اللي جواه
+m|closest|selector|أقرب أب يطابق المحدد
+m|cloneNode|deep|ينسخ العنصر
+m|focus||يحط المؤشر على العنصر
+m|click||يعمل ضغطة
+m|insertAdjacentHTML|position, html|يضيف HTML في مكان محدد`);
+def("nodelist",`
+p|length||عدد العناصر
+m|forEach|fn|ينفذ دالة على كل عنصر
+m|item|index|يرجع العنصر بالرقم`);
+def("classList",`
+m|add|class|يضيف class
+m|remove|class|يشيل class
+m|toggle|class|يضيف الـ class لو مش موجود ويشيله لو موجود
+m|contains|class|هل الـ class موجود؟
+m|replace|old, new|يبدّل class بـ class`);
+def("array",`
+p|length||عدد العناصر
+m|push|item|يضيف في الآخر
+m|pop||يشيل آخر عنصر ويرجعه
+m|shift||يشيل أول عنصر ويرجعه
+m|unshift|item|يضيف في الأول
+m|map|fn|يعمل مصفوفة جديدة بنتيجة الدالة على كل عنصر
+m|filter|fn|يرجع العناصر اللي تحقق الشرط
+m|find|fn|يرجع أول عنصر يحقق الشرط
+m|findIndex|fn|رقم أول عنصر يحقق الشرط
+m|forEach|fn|ينفذ دالة على كل عنصر
+m|reduce|fn, start|يجمّع العناصر في قيمة واحدة
+m|includes|item|هل العنصر موجود؟
+m|indexOf|item|مكان العنصر أو -1
+m|join|sep|يحوّل المصفوفة لنص
+m|slice|start, end|ينسخ جزء من المصفوفة
+m|splice|start, count|يمسح أو يضيف في مكان
+m|sort|fn|يرتب المصفوفة
+m|reverse||يعكس الترتيب
+m|concat|other|يدمج مصفوفات
+m|some|fn|هل في عنصر واحد على الأقل يحقق الشرط؟
+m|every|fn|هل كل العناصر تحقق الشرط؟`);
+def("string",`
+p|length||عدد الحروف
+m|toUpperCase||حروف كبيرة
+m|toLowerCase||حروف صغيرة
+m|trim||يشيل المسافات من الأطراف
+m|split|sep|يقسّم النص لمصفوفة
+m|slice|start, end|يقص جزء من النص
+m|substring|start, end|يقص جزء من النص
+m|replace|old, new|يبدّل جزء من النص
+m|replaceAll|old, new|يبدّل كل التكرارات
+m|includes|text|هل النص موجود؟
+m|indexOf|text|مكان النص أو -1
+m|startsWith|text|هل يبدأ بـ؟
+m|endsWith|text|هل ينتهي بـ؟
+m|charAt|index|الحرف في المكان ده
+m|padStart|length, char|يكمّل النص من الأول
+m|repeat|count|يكرر النص`);
+def("number",`
+m|toFixed|digits|يقرّب لعدد معين من الأرقام العشرية
+m|toString||يحوّل لنص
+m|toLocaleString||يكتب الرقم بشكل مقروء`);
+def("Math",`
+m|floor|n|تقريب لتحت
+m|ceil|n|تقريب لفوق
+m|round|n|تقريب لأقرب رقم صحيح
+m|random||رقم عشوائي بين 0 و 1
+m|max|a, b|الأكبر
+m|min|a, b|الأصغر
+m|abs|n|القيمة المطلقة
+m|pow|base, exp|الأس
+m|sqrt|n|الجذر التربيعي
+m|trunc|n|يشيل الكسور
+p|PI||قيمة باي`);
+def("JSON",`
+m|stringify|value|يحوّل كائن لنص JSON
+m|parse|text|يحوّل نص JSON لكائن`);
+def("console",`
+m|log|value|يطبع في Console
+m|error|value|يطبع خطأ
+m|warn|value|يطبع تحذير
+m|info|value|يطبع معلومة
+m|table|data|يطبع جدول
+m|clear||يمسح Console`);
+def("Object",`
+m|keys|obj|مصفوفة بأسماء الخصائص
+m|values|obj|مصفوفة بالقيم
+m|entries|obj|مصفوفة أزواج [اسم، قيمة]
+m|assign|target, source|ينسخ خصائص
+m|freeze|obj|يمنع التعديل`);
+def("Array",`
+m|isArray|value|هل القيمة مصفوفة؟
+m|from|iterable|يعمل مصفوفة من أي شيء قابل للتكرار`);
+def("Number",`
+m|isInteger|n|هل رقم صحيح؟
+m|parseFloat|text|يحوّل لنص عشري
+m|parseInt|text|يحوّل لرقم صحيح
+m|isNaN|n|هل مش رقم؟`);
+def("window",`
+m|addEventListener|event, fn|يسمع لحدث على النافذة
+m|setTimeout|fn, ms|ينفذ بعد وقت
+m|setInterval|fn, ms|ينفذ كل فترة
+m|alert|text|رسالة
+p|location||عنوان الصفحة
+p|innerWidth||عرض النافذة
+p|innerHeight||ارتفاع النافذة
+p|localStorage||تخزين في المتصفح`);
+def("storage",`
+m|getItem|key|يقرأ قيمة
+m|setItem|key, value|يحفظ قيمة
+m|removeItem|key|يمسح قيمة
+m|clear||يمسح الكل`);
+def("event",`
+p|target||العنصر اللي حصل عليه الحدث
+p|currentTarget||العنصر اللي بيسمع الحدث
+p|key||الزرار اللي اتضغط
+p|type||نوع الحدث
+m|preventDefault||يمنع التصرف الافتراضي
+m|stopPropagation||يوقف انتقال الحدث للأب`);
+def("Date",`
+m|now||الوقت دلوقتي بالميلي ثانية
+m|getFullYear||السنة
+m|getMonth||الشهر من 0
+m|getDate||اليوم
+m|getHours||الساعة
+m|toLocaleDateString||التاريخ مقروء
+m|toLocaleTimeString||الوقت مقروء`);
+var RET={
+ document:{getElementById:"element",querySelector:"element",querySelectorAll:"nodelist",createElement:"element",getElementsByClassName:"nodelist",getElementsByTagName:"nodelist",body:"element",head:"element",documentElement:"element",title:"string"},
+ element:{querySelector:"element",querySelectorAll:"nodelist",classList:"classList",parentElement:"element",children:"nodelist",firstElementChild:"element",lastElementChild:"element",nextElementSibling:"element",previousElementSibling:"element",closest:"element",cloneNode:"element",appendChild:"element",textContent:"string",innerHTML:"string",innerText:"string",value:"string",id:"string",className:"string",getAttribute:"string",href:"string",src:"string"},
+ nodelist:{item:"element",length:"number"},
+ array:{map:"array",filter:"array",slice:"array",concat:"array",sort:"array",reverse:"array",splice:"array",join:"string",length:"number",indexOf:"number",push:"number"},
+ string:{split:"array",toUpperCase:"string",toLowerCase:"string",trim:"string",slice:"string",replace:"string",replaceAll:"string",substring:"string",repeat:"string",padStart:"string",charAt:"string",length:"number"},
+ number:{toFixed:"string",toString:"string"},
+ event:{target:"element",currentTarget:"element",key:"string"},
+ Math:{floor:"number",ceil:"number",round:"number",random:"number",max:"number",min:"number",abs:"number",pow:"number",sqrt:"number",trunc:"number"},
+ JSON:{stringify:"string"},window:{localStorage:"storage",document:"document"},
+ Number:{parseInt:"number",parseFloat:"number"},Date:{now:"number"}};
+var BASE={document:"document",console:"console",Math:"Math",JSON:"JSON",Object:"Object",Array:"Array",Number:"Number",window:"window",localStorage:"storage",sessionStorage:"storage",Date:"Date"};
+function splitChain(s){var parts=[],depth=0,cur="";for(var i=0;i<s.length;i++){var ch=s[i];if(ch==="("||ch==="[")depth++;else if(ch===")"||ch==="]")depth--;
+ if(ch==="."&&!depth){parts.push(cur);cur=""}else cur+=ch}parts.push(cur);return parts}
+function typeOfInit(code,name,depth){var m=new RegExp("(?:const|let|var)\\s+"+name.replace(/\$/g,"\\$")+"\\s*=\\s*([^;\\n]+)").exec(code);if(!m)return null;return typeOfExpr(code,m[1].trim(),depth+1)}
+function typeOfExpr(code,e,depth){depth=depth||0;if(depth>4||!e)return null;
+ if(e[0]==="[")return"array";if(/^["'`]/.test(e))return"string";if(/^-?\d/.test(e))return"number";if(/^new Date\b/.test(e))return"Date";
+ if(/^(parseInt|parseFloat|Number)\(/.test(e))return"number";if(/^String\(/.test(e))return"string";
+ var parts=splitChain(e),first=parts[0].replace(/\(.*$/,"").replace(/\[.*$/,""),t;
+ if(BASE[first]&&parts.length>=1&&first===parts[0])t=BASE[first];
+ else if(/^(e|ev|evt|event)$/.test(first)&&parts.length===1)t="event";
+ else if(parts.length===1&&/\(/.test(parts[0])&&/^[\w$]+\(/.test(parts[0]))return null;
+ else if(/^[A-Za-z_$][\w$]*$/.test(parts[0]))t=typeOfInit(code,parts[0],depth);
+ else return null;
+ if(!t)return null;
+ for(var i=1;i<parts.length;i++){var nm=parts[i].replace(/\(.*$/,"").replace(/\[.*$/,"");var r=RET[t]&&RET[t][nm];if(!r)return null;t=r}
+ return t}
+function declared(code){var o={},re=/\b(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/g,m;while((m=re.exec(code)))o[m[1]]=1;
+ var pr=/\(([^()]*)\)\s*(?:=>|\{)/g;while((m=pr.exec(code))){m[1].split(",").forEach(function(a){a=a.trim().replace(/=.*$/,"").trim();if(/^[A-Za-z_$][\w$]*$/.test(a))o[a]=1})}
+ return Object.keys(o)}
+var KW=[["const","const x = ;"],["let","let x = ;"],["var","var x = ;"],["function","function name() {}"],["return","return ;"],["if","if () {}"],["else","else {}"],["for","for (let i = 0; i < 10; i++) {}"],["while","while () {}"],["switch","switch () {}"],["break","break;"],["continue","continue;"],["class","class Name {}"],["new","new "],["try","try {} catch (error) {}"],["throw","throw new Error();"],["async","async function name() {}"],["await","await "],["true","true"],["false","false"],["null","null"],["undefined","undefined"],["typeof","typeof "]];
+var GL=["document","window","console","Math","JSON","Object","Array","Number","String","Date","Promise","Map","Set","Error","setTimeout","setInterval","clearTimeout","clearInterval","fetch","alert","parseInt","parseFloat","isNaN","localStorage","sessionStorage","requestAnimationFrame","confirm","prompt"];
+function bt(c,pos){return c.slice(0,pos)}
+window.JSI={
+ /* يرجع قائمة اقتراحات {k,l,d,from,text,back} لنص قبل المؤشر */
+ suggest:function(b,code){
+  var ln=b.slice(b.lastIndexOf("\n")+1);if(/\/\/.*$/.test(ln)||((ln.match(/"/g)||[]).length%2)||((ln.match(/'/g)||[]).length%2)||((ln.match(/`/g)||[]).length%2))return[];
+  var out=[],m=/((?:[A-Za-z_$][\w$]*(?:\((?:[^()]|\([^()]*\))*\))?(?:\[[^\]]*\])?\.)*[A-Za-z_$][\w$]*(?:\((?:[^()]|\([^()]*\))*\))?(?:\[[^\]]*\])?)\.([\w$]*)$/.exec(b);
+  if(m){var pre=m[2],recv=m[1],t=typeOfExpr(code,recv),list;
+   if(t&&T[t])list=T[t];else{var seen={};list=[];["element","string","array","nodelist","classList","event","number"].forEach(function(k){T[k].forEach(function(x){if(!seen[x.n]){seen[x.n]=1;list.push(x)}})})}
+   var from=b.length-pre.length;
+   list.filter(function(x){return x.n.toLowerCase().indexOf(pre.toLowerCase())===0&&x.n!==pre}).sort(function(a,b){return a.n.localeCompare(b.n)}).slice(0,12).forEach(function(x){
+    var meth=x.k==="m";out.push({k:meth?"ƒ":"▫",l:x.n+(meth?"("+x.a+")":""),d:x.d,from:from,text:x.n+(meth?"()":""),back:meth&&x.a?1:0})});
+   return out}
+  var w=/[A-Za-z_$][\w$]*$/.exec(b);if(!w||w[0].length<2)return[];var pr=w[0],from2=b.length-pr.length,seen2={},res=[];
+  if(/\.\s*$/.test(b.slice(0,from2)))return[];
+  function push(o){if(seen2[o.l])return;seen2[o.l]=1;res.push(o)}
+  KW.forEach(function(x){if(x[0].indexOf(pr)===0&&x[0]!==pr)push({k:"kw",l:x[0],d:x[1],from:from2,text:x[1],back:/\{\}$/.test(x[1])?1:/;$/.test(x[1])?1:0})});
+  GL.forEach(function(x){if(x.indexOf(pr)===0&&x!==pr)push({k:"▫",l:x,d:"جاهز في المتصفح",from:from2,text:x,back:0})});
+  declared(code).forEach(function(x){if(x.indexOf(pr)===0&&x!==pr)push({k:"x",l:x,d:"من كودك",from:from2,text:x,back:0})});
+  return res.slice(0,10)},
+ type:typeOfExpr,declared:declared};
+})();
+</script>
+<script>
 document.body.dir="rtl";
 (function(){
 function set(s){var o={};s.split(" ").forEach(function(k){o[k]=1});return o}
@@ -545,6 +828,7 @@ function modeOf(n){return /\.html?$/i.test(n)?"html":/\.css$/i.test(n)?"css":/\.
 function syncActive(){P.files[P.active]=ta.value}
 mode=modeOf(P.active);ta.value=P.files[P.active];
 window.CE_files=function(){return Object.keys(P.files)};
+window.CE_jsnames=function(){var o={};Object.keys(P.files).forEach(function(n){if(n===P.active)return;var m=modeOf(n);if(m!=="js"&&m!=="html")return;var re=/\b(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/g,t;while((t=re.exec(P.files[n])))o[t[1]]=1});return o};
 var th=store("theme");if(th)root.dataset.theme=th;
 fs=parseInt(store("fs"))||14;
 function setFs(){root.style.setProperty("--fs",fs+"px");root.style.setProperty("--lh",Math.round(fs*1.6)+"px");store("fs",String(fs));render()}
@@ -637,7 +921,7 @@ function complete(){
   if(raw.name==="style"){var vm0=/([\w-]+)\s*:\s*([\w-]*)$/.exec(b.slice(raw.e));if(vm0&&CSSV[vm0[1]]&&!/[;{}]/.test(vm0[0]))CSSV[vm0[1]].filter(function(x){return x.indexOf(vm0[2])===0&&x!==vm0[2]}).forEach(function(x){item("=",x,"قيمة",p-vm0[2].length,x+";",1)})}
   if(raw.name==="style"&&pre.length>0&&!/:[^;{}]*$/.test(b.slice(raw.e))&&/\{[^}]*$/.test(b.slice(raw.e))){
    CSSP.filter(function(x){return x.indexOf(pre)===0&&x!==pre}).slice(0,8).forEach(function(x){item("{}",x,"خاصية CSS",p-pre.length,x+": ;",1)})}
-  if(raw.name==="script"&&pre.length>1)JSS.filter(function(x){return x[0].indexOf(pre)===0&&x[0]!==pre}).forEach(function(x){item("ƒ",x[0],x[1],p-pre.length,x[1],0)});
+  if(raw.name==="script"){var jsrc=mode==="js"?ta.value:ta.value.slice(raw.e,p);JSI.suggest(b.slice(raw.e),jsrc).forEach(function(x){item(x.k,x.l,x.d,x.from+raw.e,x.text,x.back)})}
  }else if(m=/<\/([\w-]*)$/.exec(b)){
   var st=openStack(p),t=st[st.length-1];if(t&&t.name.indexOf(m[1].toLowerCase())===0)item("</",  "</"+t.name+">","إغلاق الوسم المفتوح",p-m[0].length,"</"+t.name+">",0)
  }else if(m=/<([a-zA-Z][\w-]*)?$/.exec(b)){
@@ -697,12 +981,28 @@ ta.addEventListener("keydown",function(e){
 function emmetNow(){if(mode!=="html"||ta.selectionStart!==ta.selectionEnd)return null;var p=ta.selectionStart,b=before(),lt=b.lastIndexOf("<");if(lt>b.lastIndexOf(">")&&/^<[a-zA-Z\/]/.test(b.slice(lt)))return null;if(rawCtx(p))return null;var ab=Tools.findAbbr(b);if(!ab||b.charAt(b.length-ab.length-1)==="<")return null;var par=openStack(p),res=Tools.emmet(ab,par.length?par[par.length-1].name:"body");return res?{from:p-ab.length,text:res.text,back:res.back}:null}
 function tabKey(){var ex=emmetNow();if(ex){ta.setSelectionRange(ex.from,ta.selectionStart);ins(ex.text,ex.back)}else ins("  ")}
 ta.addEventListener("blur",function(){setTimeout(function(){if(document.activeElement!==ta&&!ac.contains(document.activeElement)){}},0)});
-function preview(){syncActive();var name=modeOf(P.active)==="html"?P.active:(P.files["index.html"]!=null?"index.html":Object.keys(P.files).filter(function(n){return modeOf(n)==="html"})[0]);
+var CAP='<script>(function(){var P=parent;function s(a){try{if(typeof a==="string")return a;if(a instanceof Error)return a.stack||String(a);if(a===undefined)return"undefined";return JSON.stringify(a,function(k,v){return typeof v==="function"?"ƒ "+(v.name||""):v===undefined?"undefined":v},1)}catch(e){return String(a)}}["log","info","warn","error","debug"].forEach(function(k){var o=console[k];console[k]=function(){try{P.postMessage({ce:1,t:k,a:[].map.call(arguments,s)},"*")}catch(e){}return o.apply(console,arguments)}});addEventListener("error",function(e){P.postMessage({ce:1,t:"error",a:[e.message],l:e.lineno},"*")});addEventListener("unhandledrejection",function(e){P.postMessage({ce:1,t:"error",a:["Promise: "+s(e.reason)]},"*")})})()<\/script>';
+var segs=[];
+function preview(){syncActive();clearCon();var name=modeOf(P.active)==="html"?P.active:(P.files["index.html"]!=null?"index.html":Object.keys(P.files).filter(function(n){return modeOf(n)==="html"})[0]);
  if(!name){$("pv").srcdoc='<p style="font:16px sans-serif;padding:24px;direction:rtl">مفيش ملف HTML في المشروع. اعمل ملف اسمه index.html.</p>';return}
- var src=P.files[name];
- src=src.replace(/<link\b[^>]*>/gi,function(m){var h=/\bhref\s*=\s*["']?([^"'\s>]+)/i.exec(m);if(!/stylesheet/i.test(m)||!h)return m;var f=resolve(name,h[1]);return P.files[f]!=null?"<style>\n"+P.files[f]+"\n</style>":m});
- src=src.replace(/<script\b([^>]*?)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/gi,function(m,a1,f,b1){f=resolve(name,f);return P.files[f]!=null?"<script"+a1+b1+">\n"+P.files[f].replace(/<\/script/gi,"<\\/script")+"\n<\/script>":m});
+ var src=P.files[name],re=/<link\b[^>]*>|<script\b([^>]*?)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/gi,out="",last=0,m,line=0;segs=[];
+ function nl(s){return(s.match(/\n/g)||[]).length}
+ function plain(a,b){var t=src.slice(a,b);if(t){segs.push({from:line,n:nl(t)+1,file:name,off:nl(src.slice(0,a))-line});out+=t;line+=nl(t)}}
+ while((m=re.exec(src))){plain(last,m.index);last=m.index+m[0].length;var rep=m[0];
+  if(m[0].charAt(1).toLowerCase()==="l"){var h=/\bhref\s*=\s*["']?([^"'\s>]+)/i.exec(m[0]);if(/stylesheet/i.test(m[0])&&h){var f=resolve(name,h[1]);if(P.files[f]!=null){var pre="<style>\n",css=P.files[f];out+=pre;line+=1;segs.push({from:line,n:nl(css)+1,file:f,off:-line});out+=css;line+=nl(css);out+="\n</style>";line+=1;continue}}out+=rep;line+=nl(rep);continue}
+  var f2=resolve(name,m[2]);if(P.files[f2]!=null){var js=P.files[f2].replace(/<\/script/gi,"<\\/script"),head="<script"+m[1]+m[3]+">\n";out+=head;line+=1;segs.push({from:line,n:nl(js)+1,file:f2,off:-line});out+=js;line+=nl(js);out+="\n</"+"script>";line+=1;continue}
+  out+=rep;line+=nl(rep)}
+ plain(last,src.length);src=out;
+ src=/^\s*<!doctype[^>]*>/i.test(src)?src.replace(/^(\s*<!doctype[^>]*>)/i,"$1"+CAP):CAP+src;
  $("pv").srcdoc=src}
+var conBox=null,conCount=0;setTimeout(function(){var x=$("cx");if(x)x.onclick=clearCon},0);
+function clearCon(){var c=$("cl");if(c)c.textContent="";conCount=0;var b=$("cn");if(b)b.textContent="";}
+function mapLine(l){for(var i=0;i<segs.length;i++){var s=segs[i];if(l-1>=s.from&&l-1<s.from+s.n)return{file:s.file,line:(l-1)+s.off+1}}return{file:null,line:l}}
+addEventListener("message",function(e){var d=e.data;if(!d||d.ce!==1||e.source!==$("pv").contentWindow)return;var box=$("cl");if(!box)return;
+ var r=document.createElement("div");r.className="cr "+d.t;var txt=d.a.map(function(x){return x==null?"undefined":String(x)}).join(" ");
+ var t=document.createElement("span");t.textContent=txt;r.appendChild(t);
+ if(d.t==="error"&&d.l){var mp=mapLine(d.l),b=document.createElement("button");b.className="cj";b.textContent=(mp.file||"")+" سطر "+mp.line;if(mp.file)b.onclick=function(){if(mp.file!==P.active)switchFile(mp.file);show("c");gotoLine(mp.line)};r.appendChild(b)}
+ if(box.children.length>300)box.removeChild(box.firstChild);box.appendChild(r);box.scrollTop=box.scrollHeight;conCount++;var bd=$("cn");if(bd)bd.textContent=conCount+" رسالة"});
 function show(v){flush();view=v;$("vc").hidden=v!=="c";$("vp").hidden=v!=="p";$("vx").hidden=v!=="x";$("tb").hidden=v!=="c";$("ftabs").hidden=v==="p";$("crumb").hidden=v!=="c";
  [["tc","c"],["tp","p"],["tx","x"]].forEach(function(x){$(x[0]).setAttribute("aria-selected",String(x[1]===v))});
  if(v==="p")preview();
