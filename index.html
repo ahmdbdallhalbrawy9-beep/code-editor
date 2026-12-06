@@ -60,6 +60,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .lay pre,#code{margin:0;font:400 var(--fs)/var(--lh) var(--mono);font-variant-ligatures:none;letter-spacing:0;tab-size:2;white-space:pre;direction:ltr;text-align:left;padding:8px 14px;border:0}
 .lay pre{position:absolute;left:0;top:0;color:var(--fg);padding-top:0;padding-bottom:0}
 #sq{color:transparent}
+.cw{position:relative}.sw{position:absolute;left:-.8em;top:50%;width:.62em;height:.62em;margin-top:-.31em;border:1px solid rgba(128,128,128,.8);border-radius:2px;box-sizing:border-box}
 #code{position:absolute;inset:0;width:100%;height:100%;background:transparent;color:transparent;caret-color:var(--fg);resize:none;outline:0;overflow:auto;padding-bottom:140px;padding-right:60px;-webkit-text-size-adjust:100%;z-index:2}
 #code::selection{background:var(--sel);color:transparent}
 .t-tag{color:var(--c-tag)}.t-attr{color:var(--c-attr)}.t-str{color:var(--c-str)}.t-com{color:var(--c-com);font-style:italic}.t-punc,.t-doc{color:var(--c-punc)}
@@ -510,16 +511,18 @@ function analyzeMode(src,mode){
  else if(mode==="json"){jsHL(src,add);if(src.trim()){try{JSON.parse(src)}catch(e){var pm=/position (\d+)/.exec(e.message),pp=pm?+pm[1]:0;diag(pp,pp+1,"خطأ في JSON: "+String(e.message).replace(/ in JSON at position \d+.*/,""),"error")}}}
  else add("",src);
  diags.sort(function(a,b){return a.s-b.s});return{html:out.join(""),tags:[],diags:diags}}
-function sqHTML(src,diags,mt,fm,from,to){
- var n=src.length,lv=new Uint8Array(n+1),mk=new Uint8Array(n+1);
+function sqHTML(src,diags,mt,fm,from,to,cr){
+ var n=src.length,lv=new Uint8Array(n+1),mk=new Uint8Array(n+1),cd=new Int32Array(n+1);
  diags.forEach(function(d){var v=d.sev==="error"?2:1;for(var i=d.s;i<Math.min(d.e,n);i++)if(lv[i]<v)lv[i]=v});
  mt.forEach(function(r){for(var i=r[0];i<Math.min(r[1],n);i++)mk[i]=1});
  if(fm)for(var f=fm[0];f<Math.min(fm[1],n);f++)mk[f]=1;
+ if(cr)cr.forEach(function(c,k){for(var i=c[0];i<Math.min(c[1],n);i++)cd[i]=k+1});
  var out=[],i=from||0,end=to==null?n:Math.min(to,n);
- while(i<end){var key=lv[i]*2+mk[i],j=i+1;while(j<end&&lv[j]*2+mk[j]===key)j++;
+ while(i<end){var key=(cd[i]*8)+lv[i]*2+mk[i],j=i+1;while(j<end&&cd[j]*8+lv[j]*2+mk[j]===key)j++;
   var s=esc(src.slice(i,j));
-  if(!key)out.push(s);else out.push('<span class="'+(lv[i]===2?"sqe":lv[i]===1?"sqw":"")+(mk[i]?" mt":"")+'">'+s+"</span>");
-  i=j}
+  if(lv[i]||mk[i])s='<span class="'+(lv[i]===2?"sqe":lv[i]===1?"sqw":"")+(mk[i]?" mt":"")+'">'+s+"</span>";
+  if(cd[i]){var c=cr[cd[i]-1];if(c[0]===i)s='<i class="sw" data-s="'+c[0]+'" data-e="'+c[1]+'" style="background:'+esc(c[2])+'"></i>'+s;s='<span class="cw">'+s+"</span>"}
+  out.push(s);i=j}
  return out.join("")+"\n"}
 window.CE={analyze:analyze,analyzeMode:analyzeMode,sqHTML:sqHTML,VOID:VOID,esc:esc};
 })();
@@ -600,7 +603,7 @@ function docFor(d){var m,B="https://developer.mozilla.org/en-US/docs/",g=d.msg;
  if(m=/<([a-z][\w-]*)>/.exec(g))return B+"Web/HTML/Element/"+m[1];
  return B+"Web/HTML"}
 var win={a:0,b:0};
-function paintSq(){var p=ta.selectionStart,mr=matchRanges(p),key=ver+"|"+win.a+"|"+win.b+"|"+mr.join(",")+"|"+(fm||"");if(key===sqKey)return;sqKey=key;var n=ta.value.length;sq.innerHTML=CE.sqHTML(ta.value,A.diags,mr,fm,starts[win.a],win.b<starts.length?starts[win.b]:n)}
+function paintSq(){var p=ta.selectionStart,mr=matchRanges(p),key=ver+"|"+win.a+"|"+win.b+"|"+mr.join(",")+"|"+(fm||"");if(key===sqKey)return;sqKey=key;var n=ta.value.length;var f0=starts[win.a],t0=win.b<starts.length?starts[win.b]:n;sq.innerHTML=CE.sqHTML(ta.value,A.diags,mr,fm,f0,t0,colorRanges(ta.value,f0,t0))}
 function guide(l){return l.replace(/^( +)/,function(m){var o="";for(var i=0;i+2<=m.length;i+=2)o+='<span class="ig">  </span>';return m.length%2?o+" ":o})}
 function paintWin(force){if(!A.hlLines)return;var lh=LH(),h=ta.clientHeight||600,vs=Math.floor(ta.scrollTop/lh),ve=Math.ceil((ta.scrollTop+h)/lh),n=starts.length;
  if(!force&&vs>=win.a+(win.a?15:0)&&ve<=win.b-(win.b<n?15:0))return;
@@ -997,6 +1000,24 @@ ta.addEventListener("cut",function(e){if(ta.selectionStart!==ta.selectionEnd)ret
   window.scrollTo(0,0);if(view==="c"){scrollSync();moved()}}
  function q(){if(!r)r=requestAnimationFrame(fit)}
  vv.addEventListener("resize",q);vv.addEventListener("scroll",q);ta.addEventListener("focus",function(){setTimeout(q,250)})})();
+var NOCOL=/^(inherit|initial|unset|revert|revert-layer|currentcolor|none|auto)$/i;
+function colorRanges(src,from,to){if(mode==="json"||mode==="txt"||mode==="js")return null;var out=[],seg=src.slice(from,to),re=/:[ \t]*([^;{}\n]*)/g,m;
+ while((m=re.exec(seg))){var base=from+m.index+m[0].length-m[1].length,val=m[1];
+  if(mode==="html"){var p=base;var rc=rawCtx(p);var ls=src.lastIndexOf("\n",p-1)+1;if(!((rc&&rc.name==="style")||/style\s*=\s*["'][^"']*$/.test(src.slice(ls,p))))continue}
+  var tr=/#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?)\([^)]*\)|[a-zA-Z][a-zA-Z-]*/g,t;
+  while((t=tr.exec(val))){var tk=t[0];if(NOCOL.test(tk))continue;if(!/^[#a-z]/i.test(tk))continue;
+   var ok=false;try{ok=CSS.supports("color",tk)}catch(e){}
+   if(ok&&(tk.charAt(0)==="#"||/\(/.test(tk)||/^[a-z]+$/i.test(tk)))out.push([base+t.index,base+t.index+tk.length,tk])}}
+ return out}
+function toHex(tok){var t=document.createElement("span");t.style.color=tok;document.body.appendChild(t);var m=(getComputedStyle(t).color.match(/[\d.]+/g)||[0,0,0]);t.remove();
+ return"#"+[0,1,2].map(function(i){return("0"+Math.round(+m[i]).toString(16)).slice(-2)}).join("")}
+function openColor(s,e){var tok=ta.value.slice(s,e),inp=document.createElement("input");inp.type="color";inp.value=toHex(tok);
+ inp.style.cssText="position:fixed;left:30%;top:35%;width:60px;height:40px;opacity:0";document.body.appendChild(inp);
+ var cs=s,ce=e;inp.oninput=function(){var h=inp.value;ta.setRangeText(h,cs,ce,"end");ce=cs+h.length;ta.dispatchEvent(new Event("input",{bubbles:true}))};
+ inp.onchange=inp.onblur=function(){setTimeout(function(){inp.remove()},300)};
+ try{inp.showPicker?inp.showPicker():inp.click()}catch(x){inp.click()}}
+ta.addEventListener("pointerup",function(ev){var sw=sq.querySelectorAll(".sw");for(var i=0;i<sw.length;i++){var r=sw[i].getBoundingClientRect();
+ if(ev.clientX>=r.left-6&&ev.clientX<=r.right+3&&ev.clientY>=r.top-4&&ev.clientY<=r.bottom+4){openColor(+sw[i].dataset.s,+sw[i].dataset.e);return}}});
 function sub(){document.querySelector(".ttl b").textContent=P.active;document.querySelector(".ttl small").textContent=({html:"HTML",css:"CSS",js:"JavaScript",json:"JSON",txt:"نص"})[mode]+(learn?" • وضع التعلم":"")}sub();
 $("fg").onclick=searchAll;$("pbtn").onclick=function(){openPalette("")};
 try{var sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/acorn@8.14.0/dist/acorn.js";sc.onload=function(){render()};document.head.appendChild(sc)}catch(e){}
