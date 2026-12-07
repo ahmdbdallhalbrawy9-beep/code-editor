@@ -856,7 +856,7 @@ function doRender(){var T0=performance.now();ver++;
  var b=$("bd");b.textContent=e+w;b.className="bdg"+(e?" e":w?" w":"");
  var sb=$("sbx");sb.textContent=e||w?(e+" أخطاء، "+w+" تحذيرات"):"لا مشاكل";
  if(view==="x")problems();
- moved();scrollSync();save();lastMs=Math.max(performance.now()-T0,lastMs*0.7)}
+ moved();scrollSync();save();lastMs=Math.max(performance.now()-T0,lastMs*0.7);if(splitOn()&&!$("vp").hidden){clearTimeout(spT);spT=setTimeout(preview,900)}}
 function typeRender(){if(lastMs<22){render();return}dirty=true;document.body.classList.add("typing");clearTimeout(typT);typT=setTimeout(function(){flush();document.body.classList.remove("typing")},140)}
 function matchRanges(p){
  for(var i=0;i<A.tags.length;i++){var t=A.tags[i];if(t.mate&&p>=t.s&&p<=t.e){return[[t.ns,t.ne],[t.mate.ns,t.mate.ne]]}}return[]}
@@ -1014,7 +1014,10 @@ addEventListener("message",function(e){var d=e.data;if(!d||d.ce!==1||e.source!==
 function show(v){flush();view=v;$("vc").hidden=v!=="c";$("vp").hidden=v!=="p";$("vx").hidden=v!=="x";$("tb").hidden=v!=="c";$("ftabs").hidden=v==="p";$("crumb").hidden=v!=="c";
  [["tc","c"],["tp","p"],["tx","x"]].forEach(function(x){$(x[0]).setAttribute("aria-selected",String(x[1]===v))});
  if(v==="p")preview();
- if(v==="x")problems();if(v==="c"){ta.focus();scrollSync()}}
+ if(v==="x")problems();if(v==="c"){ta.focus();scrollSync()}
+ if(splitOn()&&v!=="x"){$("vc").hidden=false;$("vp").hidden=false;$("tb").hidden=false;$("ftabs").hidden=false;$("crumb").hidden=false;if(v==="c")preview()}}
+function splitOn(){try{return localStorage.getItem("split")==="1"&&innerWidth>=700}catch(e){return false}}
+var spT=0;
 function problems(){
  if(xmode!=="p")return;var box=$("vx");box.textContent="";
  if(!A.diags.length){box.innerHTML='<div class="empty"><b>الكود سليم</b>مفيش أخطاء ولا تحذيرات.</div>';return}
@@ -1414,6 +1417,7 @@ function settingsUI(){var s=$("sheet");s.textContent="";var h=document.createEle
  function row(label,btns){var r=document.createElement("div");r.className="fr";var l=document.createElement("span");l.style.cssText="flex:1;padding:0 8px";l.textContent=label;r.appendChild(l);btns.forEach(function(x){var b=document.createElement("button");b.className="sm"+(x[2]?" arm":"");b.textContent=x[0];b.onclick=function(){x[1]();settingsUI()};r.appendChild(b)});s.appendChild(r)}
  row("حجم الخط: "+fs,[["−",function(){fs=Math.max(11,fs-1);setFs()}],["+",function(){fs=Math.min(22,fs+1);setFs()}]]);
  row("المسافة بين المستويات",[["2",function(){UNIT="  ";try{localStorage.setItem("ind","2")}catch(e){}},UNIT.length===2],["4",function(){UNIT="    ";try{localStorage.setItem("ind","4")}catch(e){}},UNIT.length===4]]);
+ row("معاينة جنب الكود (للشاشة العريضة)",[[(function(){try{return localStorage.getItem("split")==="1"?"شغالة":"مقفولة"}catch(e){return"مقفولة"}})(),function(){try{localStorage.setItem("split",localStorage.getItem("split")==="1"?"0":"1")}catch(e){}if(splitOn())show("c");else{$("vp").hidden=true;$("vc").hidden=false}}]]);
  row("وضع التعلم",[[learn?"شغال":"مقفول",function(){learn=!learn;try{localStorage.setItem("learn",learn?"1":"0")}catch(e){}hideAc();sub()}]]);
  row("المظهر",[[dark()?"ليلي":"فاتح",function(){var nd=dark()?"light":"dark";root.dataset.theme=nd;store("theme",nd);render()}]]);overlay("sheet")}
 addCmd(C("بحث","مخطط الملف","Ctrl+Shift+O",outlineUI),"بحث");
